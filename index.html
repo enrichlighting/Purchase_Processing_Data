@@ -11055,10 +11055,16 @@ function flowDiyRisk(it){
   const smap=Object.fromEntries(s.mon.map(m=>[m[0],m[1]]));
   const kmap=Object.fromEntries(((it.mrdiyStock||{}).mon||[]).map(m=>[m[0],m[1]]));
   const ship=(window.BC_DIYMON&&window.BC_DIYMON[it.no])||{};
+  // รวมใบสั่งซื้อจริงของ Mr.DIY (BC_PODIY · import จาก PO PDF) เข้ากับยอดที่ลงบัญชี BC_DIYMON
+  // เหตุผล: BC_DIYMON (ยอดขายลงบัญชีให้ลูกค้า Mr.DIY ใน BC) มักแลค/หยุดก่อนหลายเดือน ขณะที่ใบ PO จริงยังเดินอยู่
+  // ถ้าดูแค่ BC_DIYMON จะขึ้น "ระยะเสี่ยง" หลอก ทั้งที่ Mr.DIY ยังสั่งต่อเนื่อง → รวม 2 ฟีดเป็นสัญญาณคำสั่งซื้อเดียว
+  const _podiy=(window.BC_PODIY&&window.BC_PODIY[it.no])||[];
+  const _pomap={}; (Array.isArray(_podiy)?_podiy:[]).forEach(p=>{ const mk=((p&&p.deliv)||'').slice(0,7); if(mk) _pomap[mk]=(_pomap[mk]||0)+(+(p&&p.qty)||0); });
+  const ord=k=>((ship[k]||0)+(_pomap[k]||0));   // คำสั่งซื้อรวมต่อเดือน = ลงบัญชี + PO จริง
   const b3=flowMonthsBack(3), b6=flowMonthsBack(6);
   const sm=(map,arr)=>arr.reduce((a,k)=>a+(map[k]||0),0);
   const store3=sm(smap,b3), storePrev3=sm(smap,b6)-store3;   // เดือน 4-6
-  const ship3=sm(ship,b3), shipPrev3=sm(ship,b6)-ship3;
+  const ship3=b3.reduce((a,k)=>a+ord(k),0), shipPrev3=b6.reduce((a,k)=>a+ord(k),0)-ship3;
   const hist=s.mon.some(m=>m[1]>0);
   const subDeco=/DECORATIVE/i.test(it.subType||'');
   const toAvg=arr=>{ let t=0,n=0; arr.forEach(k=>{ const st=kmap[k]||0; if(st>0){ t+=(smap[k]||0)/st; n++; } }); return n?t/n:0; };
@@ -11070,8 +11076,10 @@ function flowDiyRisk(it){
   const salesDown=storePrev3>0 && store3<storePrev3*0.7;
   const shipDown=ship3===0 || (shipPrev3>0 && ship3<shipPrev3*0.7);
   const toDown=toPrev>0 && to3<toPrev*0.8;
-  if((salesDown && (shipDown||toDown)) || (ship3===0 && store3>0 && store3<storePrev3)){
-    return {key:'risk', label:'ระยะเสี่ยง', sub:'ยอดขาย/Turnover ลด · DIY สั่งน้อยลง/หยุด', color:'#dc2626', emoji:'⚠️'};
+  // "ระยะเสี่ยง" = แนวโน้ม Mr.DIY ถอดสินค้า → ต้องมาจากฝั่ง "คำสั่งซื้ออ่อนจริง" (ship รวม PO จริงแล้ว)
+  // เดิมใช้ (shipDown||toDown) ทำให้ตัวที่ Mr.DIY ยังสั่งเยอะ/สั่งเพิ่ม แต่ turnover ตก ขึ้นเสี่ยงหลอก → ตัด toDown เดี่ยวออก
+  if((salesDown && shipDown) || (ship3===0 && store3>0 && store3<storePrev3)){
+    return {key:'risk', label:'ระยะเสี่ยง', sub:'ยอดขายหน้าร้านลด + คำสั่งซื้อ Mr.DIY (รวมใบ PO จริง) อ่อน/หยุด', color:'#dc2626', emoji:'⚠️'};
   }
   return {key:'safe', label:'ระยะปลอดภัย', sub:'ยังขายได้ + DIY ยังสั่งต่อเนื่อง', color:'#16a34a', emoji:'✅'};
 }
