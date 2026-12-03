@@ -11076,10 +11076,13 @@ function flowDiyRisk(it){
   const salesDown=storePrev3>0 && store3<storePrev3*0.7;
   const shipDown=ship3===0 || (shipPrev3>0 && ship3<shipPrev3*0.7);
   const toDown=toPrev>0 && to3<toPrev*0.8;
-  // "ระยะเสี่ยง" = แนวโน้ม Mr.DIY ถอดสินค้า → ต้องมาจากฝั่ง "คำสั่งซื้ออ่อนจริง" (ship รวม PO จริงแล้ว)
-  // เดิมใช้ (shipDown||toDown) ทำให้ตัวที่ Mr.DIY ยังสั่งเยอะ/สั่งเพิ่ม แต่ turnover ตก ขึ้นเสี่ยงหลอก → ตัด toDown เดี่ยวออก
-  if((salesDown && shipDown) || (ship3===0 && store3>0 && store3<storePrev3)){
-    return {key:'risk', label:'ระยะเสี่ยง', sub:'ยอดขายหน้าร้านลด + คำสั่งซื้อ Mr.DIY (รวมใบ PO จริง) อ่อน/หยุด', color:'#dc2626', emoji:'⚠️'};
+  // "ระยะเสี่ยง" = Mr.DIY ถอดสินค้า → ต้องเป็น "หยุดสั่งจริง" เท่านั้น ไม่ใช่แค่ยอดในหน้าต่างลด
+  // วัดคำสั่งซื้อรวม 3 เดือนล่าสุดแบบ "รวมเดือนปัจจุบัน" [ปัจจุบัน,-1,-2] เพื่อให้ใบ PO เดือนล่าสุด/ปัจจุบันถูกนับ
+  // (ship3=flowMonthsBack(3) ตัดเดือนปัจจุบันทิ้ง + ชนช่องว่างรอยต่อ BC_DIYMON→BC_PODIY ช่วง ก.ย. → ธงเสี่ยงหลอกทั้งที่ยังสั่ง)
+  const _curYM=APP_TODAY.getFullYear()+'-'+String(APP_TODAY.getMonth()+1).padStart(2,'0');
+  const ordRecent=ord(_curYM)+flowMonthsBack(2).reduce((a,k)=>a+ord(k),0);
+  if(ordRecent===0 && store3>0 && store3<storePrev3){
+    return {key:'risk', label:'ระยะเสี่ยง', sub:'Mr.DIY หยุดสั่ง (ไม่มีใบ PO ล่าสุด 3 เดือน) + ยอดขายหน้าร้านลด', color:'#dc2626', emoji:'⚠️'};
   }
   return {key:'safe', label:'ระยะปลอดภัย', sub:'ยังขายได้ + DIY ยังสั่งต่อเนื่อง', color:'#16a34a', emoji:'✅'};
 }
