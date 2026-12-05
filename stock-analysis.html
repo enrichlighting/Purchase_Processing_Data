@@ -12211,7 +12211,43 @@ function payRowsData(splitLot, splitPo){
       });
     });
   });
+  payApplySplitAdj(out, splitLot);
   return out;
+}
+// ===== แก้ยอดจ่ายจริงเฉพาะกิจ (accident การรับของ) — one-off =====
+// ตู้ 322 · QILI (TUBO) · Lot EN2602-020 (POA26010007): จ่ายจริง 80,136¥ (เดิม 80,380) · เศษ 244¥ ไปจ่ายรวมกับตู้ 325 รอบโอน 15/6/2569
+// → ลดยอดตู้ 322 ลง 244 + แทรกบรรทัด "เศษ 244" ในตู้ 325 (QILI รอบ 15/6) · ดอกจันสีเหลืองท้ายทั้งสองยอด (_amtStar)
+const PAY_SPLIT_ADJ_AMT=244;
+function payApplySplitAdj(out, splitLot){
+  try{
+    const isQiliTubo=r=>/^QILI/.test(String(r.vendor||'').toUpperCase()) && String(r.factory||'')==='QILI (TUBO)';
+    let done=false;
+    // (1) ตู้ 322 EN2602-020 : −244 (หักครั้งเดียว กัน PI-split หักซ้ำ)
+    for(const r of out){
+      if(!done && r.cont==='ตู้ 322' && isQiliTubo(r) && String(r.xfer||'')==='2026-05-18' && (r.lot===''||r.lot==='EN2602-020')){
+        r.amtRmb=Math.round(((+r.amtRmb||0)-PAY_SPLIT_ADJ_AMT)*100)/100;
+        r._amtStar=true; r._amtStarNote='จ่ายจริง 80,136¥ · เศษ 244¥ ไปจ่ายรวมกับตู้ 325 รอบโอน 15/6/2569 (รับของผิดพลาด)';
+        if(Array.isArray(r.lotRows)) r.lotRows.forEach(x=>{ if(!x.lot||x.lot==='EN2602-020') x.rmb=Math.round(((+x.rmb||0)-PAY_SPLIT_ADJ_AMT)*100)/100; });
+        done=true;
+      }
+    }
+    // (2) ตู้ 325 QILI (TUBO) รอบ 15/6/2569 : +244 เป็นบรรทัดแยก (เฉพาะเมื่อหักตู้ 322 สำเร็จ · กันยอดไม่สมดุล)
+    if(done){
+      const i=out.findIndex(r=> r.cont==='ตู้ 325' && isQiliTubo(r) && String(r.xfer||'')==='2026-06-15');
+      if(i>=0){
+        const ex=Object.assign({}, out[i], {
+          amtRmb:PAY_SPLIT_ADJ_AMT, amtUsd:0,
+          lot: splitLot?'EN2602-020':'', po:'POA26010007', poList:'POA26010007', lotList:'EN2602-020',
+          qtyPOA:0, outstanding:0, itemsDetail:[],
+          lotRows:[{po:'POA26010007', lot:'EN2602-020', rmb:PAY_SPLIT_ADJ_AMT}],
+          term:'เศษจากตู้ 322 · EN2602-020 (รับของผิดพลาด)', seg:'เศษ', pi:'', _piRemainder:false, _piOver:false, _dep:false,
+          _amtStar:true, _amtStarNote:'เศษ 244¥ จากตู้ 322 (EN2602-020) จ่ายรวมรอบโอนนี้ (รับของผิดพลาด)', _splitExtra:true
+        });
+        delete ex._piKey;
+        out.splice(i+1, 0, ex);
+      }
+    }
+  }catch(e){}
 }
 // ===== Export หน้า Payment เป็น Excel — ใช้ตารางที่แสดงอยู่เป็นต้นแบบ + เพิ่มคอลัมน์ POA / LOT NO. =====
 // ยึดตามตัวกรองที่เลือกอยู่ (ปี · เดือน · Vendor · เลขตู้) เพราะดึงจาก DOM ที่เรนเดอร์แล้ว
@@ -12510,7 +12546,7 @@ function payMonthBlock(y, m, data, fx, showSide, opt){
        + (opt.splitLot?`<td style="${bTd}background:${vbg};text-align:center;white-space:nowrap;color:#111;">${r.lot?('<b>'+payEsc(r.lot)+'</b>'):'<span style="color:#9ca3af;">-</span>'}</td>`:'')
        + (opt.poa?`<td style="${bTd}background:${vbg};text-align:right;white-space:nowrap;color:#111;${(+r.qtyPOA>0)?'cursor:pointer;text-decoration:underline dotted #2563eb;':''}" ${(+r.qtyPOA>0)?`onclick="accItemsPopup(this,'qty')" data-d="${encodeURIComponent(JSON.stringify(r.itemsDetail||[]))}" data-po="${encodeURIComponent(r.po||'')}" data-cont="${encodeURIComponent(r.cont||'')}"`:''} title="คลิกดูรายการสินค้าของ POA นี้ในตู้นี้">${(+r.qtyPOA>0)?fmtNum(r.qtyPOA):'<span style="color:#9ca3af;">-</span>'}</td>`:'')
        + (opt.poa?`<td style="${bTd}background:${vbg};text-align:right;white-space:nowrap;font-weight:700;color:${(+r.outstanding>0)?'#b91c1c':'#9ca3af'};${(+r.outstanding>0)?'cursor:pointer;text-decoration:underline dotted;':''}" ${(+r.outstanding>0)?`onclick="accItemsPopup(this,'out')" data-d="${encodeURIComponent(JSON.stringify(r.itemsDetail||[]))}" data-po="${encodeURIComponent(r.po||'')}" data-cont="${encodeURIComponent(r.cont||'')}"`:''} title="คลิกดูรายการค้างรับของ POA นี้">${(+r.outstanding>0)?fmtNum(r.outstanding):'0'}</td>`:'')
-       + `<td style="${bTd}background:${vbg};text-align:right;white-space:nowrap;font-weight:700;color:${r._extra?'#6b21a8':((((r._cur==='USD'?(+r.amtUsd||0):(+r.amtRmb||0))<0)||(+r.outstanding>0))?'#b91c1c':'#111')};">${(r._cur==='USD')?('$'+f2(r.amtUsd)):('¥'+f2(r.amtRmb))}${r.seg?(r._dep?`<div onclick="payEditDeposit('${encodeURIComponent(r.cont+'|'+r.vendor+'|'+r.factory)}')" title="คลิกแก้ % มัดจำ (เหมาจ่ายมัดจำ → ปรับ %)" style="font-size:9px;font-weight:700;color:#7f1d1d;cursor:pointer;text-decoration:underline dotted;">${payEsc(r.seg)} ✎</div>`:`<div style="font-size:9px;font-weight:700;color:#7f1d1d;">${payEsc(r.seg)}</div>`):''}</td>`
+       + `<td style="${bTd}background:${vbg};text-align:right;white-space:nowrap;font-weight:700;color:${r._extra?'#6b21a8':((((r._cur==='USD'?(+r.amtUsd||0):(+r.amtRmb||0))<0)||(+r.outstanding>0))?'#b91c1c':'#111')};">${(r._cur==='USD')?('$'+f2(r.amtUsd)):('¥'+f2(r.amtRmb))}${r._amtStar?`<sup title="${payEsc(r._amtStarNote||'')}" style="color:#eab308;font-weight:900;font-size:13px;text-shadow:0 0 1px #7c5700;cursor:help;">*</sup>`:''}${r.seg?(r._dep?`<div onclick="payEditDeposit('${encodeURIComponent(r.cont+'|'+r.vendor+'|'+r.factory)}')" title="คลิกแก้ % มัดจำ (เหมาจ่ายมัดจำ → ปรับ %)" style="font-size:9px;font-weight:700;color:#7f1d1d;cursor:pointer;text-decoration:underline dotted;">${payEsc(r.seg)} ✎</div>`:`<div style="font-size:9px;font-weight:700;color:#7f1d1d;">${payEsc(r.seg)}</div>`):''}</td>`
        + (opt.poa?(function(){ const rk=r._piKey||r._key||''; const rv=(window.payRemark&&window.payRemark[rk])||''; return `<td style="${bTd}background:#fffdf5;text-align:left;white-space:normal;min-width:150px;max-width:240px;font-size:11px;color:#111;cursor:pointer;" onclick="payEditRemark('${encodeURIComponent(rk)}')" title="คลิกเพื่อกรอก/แก้ไขหมายเหตุ">${rv?('<span style="white-space:pre-wrap;">'+payEsc(rv)+'</span> <span style="color:#2563eb;font-weight:700;">✎</span>'):'<span style="color:#2563eb;">✎ เพิ่มหมายเหตุ</span>'}</td>`; })():'')
        + `<td style="${bTd}background:${vbg};text-align:right;white-space:nowrap;font-weight:800;color:#111;">${venShow!=null?((venShow.usd>0)?('$'+f2(venShow.usd)):('¥'+f2(venShow.rmb))):''}</td>`
        + `<td style="${bTd}background:${vbg};text-align:right;white-space:nowrap;font-weight:800;color:#111;">${venShow!=null?('฿'+f2(venShow.rmb*fx + venShow.usd*usd)):''}</td>`
